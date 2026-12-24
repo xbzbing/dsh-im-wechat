@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import { WeixinRuntime } from '../../src/host/runtime.ts';
 import { saveDirect } from '../../src/host/panel-actions.ts';
+import { listWorkspaces } from '../../src/host/runtime-status.ts';
 import type { WorkspaceRegistry } from '../../src/host/runtime-status.ts';
 import { LoginStateStore } from '../../src/host/state/login-state.ts';
 import { LOGIN, OWNER, fakeApi, waitFor, withDir } from './helpers/runtime-harness.ts';
@@ -56,6 +57,87 @@ function fakeSession() {
   };
 }
 
+/** 按 DSH 0.4 的工作区模型：工作区只记默认 environment，目录由 environment 读出。 */
+function fakeEnvironmentRegistry(): WorkspaceRegistry {
+  const items: { id: string; title: string; defaultEnvironmentId: string }[] = [];
+  const directories = new Map<string, string>();
+  let next = 0;
+  return {
+    list: () => items,
+    environments: {
+      mainDirectory(id: string) {
+        const path = directories.get(id);
+        if (path === undefined) throw new Error(`unknown environment ${id}`);
+        return path;
+      },
+    },
+    async create(path: string, title?: string) {
+      const existing = items.find((item) => directories.get(item.defaultEnvironmentId) === path);
+      if (existing) return existing;
+      next += 1;
+      const environmentId = `env-${next}`;
+      const workspace = { id: `ws-${next}`, title: title ?? path, defaultEnvironmentId: environmentId };
+      directories.set(environmentId, path);
+      items.push(workspace);
+      return workspace;
+    },
+  };
+}
+
+test('工作区目录：DSH 0.4 从 environment 的主目录解析路径', () => {
+  const registry: WorkspaceRegistry = {
+    list: () => [
+      { id: 'ws-1', title: '项目一', defaultEnvironmentId: 'env-1' },
+      { id: 'ws-2', title: '   ', defaultEnvironmentId: 'env-2' },
+    ],
+    environments: {
+      mainDirectory(id: string) {
+        return id === 'env-1' ? '/work/one' : '/work/two';
+      },
+    },
+  };
+  assert.deepEqual(listWorkspaces(registry), {
+    available: true,
+    items: [
+      { id: 'ws-1', title: '项目一', path: '/work/one' },
+      { id: 'ws-2', title: 'ws-2', path: '/work/two' },
+    ],
+  });
+});
+
+test('工作区目录：旧宿主的 path 原样保留，不依赖 environment 服务', () => {
+  assert.deepEqual(listWorkspaces({
+    list: () => [{ id: 'ws-old', title: '旧工作区', path: '/legacy/dir' }],
+  }), {
+    available: true,
+    items: [{ id: 'ws-old', title: '旧工作区', path: '/legacy/dir' }],
+  });
+});
+
+test('工作区目录：单个 environment 读不到只丢该条路径，不拖垮整个列表', () => {
+  const registry: WorkspaceRegistry = {
+    list: () => [
+      { id: 'ws-broken', title: '目录坏了', defaultEnvironmentId: 'missing' },
+      { id: 'ws-ok', title: '正常', defaultEnvironmentId: 'env-ok' },
+      { id: 'ws-shape', title: '没有目录字段' },
+    ],
+    environments: {
+      mainDirectory(id: string) {
+        if (id === 'missing') throw new Error('unknown environment');
+        return '/work/ok';
+      },
+    },
+  };
+  assert.deepEqual(listWorkspaces(registry), {
+    available: true,
+    items: [
+      { id: 'ws-broken', title: '目录坏了', path: '' },
+      { id: 'ws-ok', title: '正常', path: '/work/ok' },
+      { id: 'ws-shape', title: '没有目录字段', path: '' },
+    ],
+  });
+});
+
 test('独立模式：插件在工作区目录自动建「微信会话」，并作为默认工作区', async () => {
   await withDir(async (dir) => {
     await new LoginStateStore({ dir }).save(LOGIN);
@@ -70,6 +152,23 @@ test('独立模式：插件在工作区目录自动建「微信会话」，并�
     await waitFor(() => runtime.status().direct.workspaceId === 'ws-1', '默认工作区生效');
 
     // 面板读工作区列表前要等建好，否则下拉里看不到「微信会话」。
+    const catalog = await runtime.workspacesView();
+    assert.equal(catalog.available, true);
+    assert.deepEqual(catalog.items, [{ id: 'ws-1', title: '微信会话', path: dir }]);
+    await runtime.stop();
+  });
+});
+
+test('独立模式：DSH 0.4 的工作区仍能创建默认工作区并显示 environment 目录', async () => {
+  await withDir(async (dir) => {
+    await new LoginStateStore({ dir }).save(LOGIN);
+    const api = fakeApi();
+    const registry = fakeEnvironmentRegistry();
+    const runtime = new WeixinRuntime({ config: { dataDir: dir }, workspaceDir: dir, createApi: api.createApi });
+    runtime.attachWorkspaceRegistry(registry);
+    await runtime.start();
+
+    await waitFor(() => runtime.status().direct.workspaceId === 'ws-1', '默认工作区生效');
     const catalog = await runtime.workspacesView();
     assert.equal(catalog.available, true);
     assert.deepEqual(catalog.items, [{ id: 'ws-1', title: '微信会话', path: dir }]);

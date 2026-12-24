@@ -14,13 +14,25 @@ import type { BusyMode } from './config.ts';
 import type { ModelRef } from '../shared/models.ts';
 
 /** 面板 RPC 契约版本：加端点或改返回结构时必须递增。 */
-export const HOST_CONTRACT = 10;
+export const HOST_CONTRACT = 11;
+
+/** 宿主 `workspaceRegistry.list()` 的一行；0.4 起目录改由 environment 解析。 */
+export interface WorkspaceEntry {
+  id?: unknown;
+  title?: unknown;
+  /** 旧宿主（0.2）直接在工作区上带目录。 */
+  path?: unknown;
+  /** 新宿主（0.4）只记默认 environment，目录在 `environments` 里。 */
+  defaultEnvironmentId?: unknown;
+}
 
 /** 宿主 `workspaceRegistry` 里本插件用到的部分（结构类型）。 */
 export interface WorkspaceRegistry {
-  list(): readonly { id?: unknown; title?: unknown; path?: unknown }[];
+  list(): readonly WorkspaceEntry[];
   /** 建或复用一个工作区（同一路径幂等）；老宿主没有这个方法时只读列表。 */
   create?(path: string, title?: string): Promise<{ id?: unknown }>;
+  /** 0.4 的 environment 目录表；老宿主没有。 */
+  environments?: { mainDirectory(id: string): string };
 }
 
 export interface RuntimeLogger {
@@ -31,6 +43,8 @@ export interface RuntimeLogger {
 
 export interface RuntimeStatus {
   contract: number;
+  /** 模型目录来源代次：`modelController` 接入、替换或撤销时递增，面板据此重拉目录。 */
+  modelCatalogRevision: number;
   version: string;
   enabled: boolean;
   /** 是否接入「我的超级助理」：开关开着且核心服务在；核心缺席时恒为 false。 */
@@ -86,6 +100,7 @@ export interface RuntimeStatus {
 /** `status()` 的输入：装配层把自己持有的可变状态收成视图要的形状。 */
 export interface StatusInput {
   version: string;
+  modelCatalogRevision: number;
   enabled: boolean;
   superagent: boolean;
   superagentAvailable: boolean;
@@ -112,6 +127,7 @@ export function buildStatus(input: StatusInput): RuntimeStatus {
   const lastError = input.errors[input.errors.length - 1];
   return {
     contract: HOST_CONTRACT,
+    modelCatalogRevision: input.modelCatalogRevision,
     version: input.version,
     enabled: input.enabled,
     superagent: input.superagent,
@@ -205,6 +221,23 @@ export interface WorkspaceCatalog {
   reason?: string;
 }
 
+/** 读工作区的主目录：旧宿主读 `workspace.path`，0.4 从默认 environment 解析。 */
+function workspacePath(registry: WorkspaceRegistry, workspace: WorkspaceEntry): string {
+  const legacy = typeof workspace.path === 'string' ? workspace.path : '';
+  if (legacy !== '') return legacy;
+  const environmentId = workspace.defaultEnvironmentId;
+  if (typeof environmentId !== 'string' || environmentId === '') return legacy;
+  try {
+    const environments = registry.environments;
+    if (environments === undefined || typeof environments.mainDirectory !== 'function') return legacy;
+    const path = environments.mainDirectory(environmentId);
+    return typeof path === 'string' && path !== '' ? path : legacy;
+  } catch {
+    // 单个 environment 缺失不影响其它工作区，也不把整张列表判成不可用。
+    return legacy;
+  }
+}
+
 export function listWorkspaces(registry: WorkspaceRegistry | null): WorkspaceCatalog {
   if (!registry || typeof registry.list !== 'function') {
     return { items: [], available: false, reason: '宿主不提供工作区服务' };
@@ -214,7 +247,7 @@ export function listWorkspaces(registry: WorkspaceRegistry | null): WorkspaceCat
       const id = typeof workspace?.id === 'string' ? workspace.id : '';
       if (id === '') return [];
       const title = typeof workspace.title === 'string' && workspace.title.trim() !== '' ? workspace.title.trim() : id;
-      const path = typeof workspace.path === 'string' ? workspace.path : '';
+      const path = workspacePath(registry, workspace);
       return [{ id, title, path }];
     });
     return { items, available: true };

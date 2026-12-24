@@ -14,6 +14,7 @@ import { normalizePluginConfig } from './config.ts';
 import type { PluginConfig } from './config.ts';
 import { registerWeixinCommand } from './command.ts';
 import type { HostFileUploader } from './direct.ts';
+import type { ModelCatalogSource } from './direct-model.ts';
 import { errorDetail, injectOptional } from './host-context.ts';
 import type { PluginContext } from './host-context.ts';
 import type { HostAgents } from './host-agents.ts';
@@ -61,6 +62,12 @@ export async function apply(
   injectOptional(ctx, 'sessionController', (scope) => {
     runtime.attachSessionController((scope as { sessionController?: unknown }).sessionController as never ?? null);
     scope.effect?.(() => () => runtime.attachSessionController(null), 'dsh-im-wechat: 解挂 sessionController');
+  });
+
+  // 模型目录：0.4 在 modelController 上；旧宿主没有这个服务，仍回退 sessionController.modelCatalog()。
+  injectOptional(ctx, 'modelController', (scope) => {
+    runtime.attachModelController((scope as { modelController?: ModelCatalogSource }).modelController ?? null);
+    scope.effect?.(() => () => runtime.attachModelController(null), 'dsh-im-wechat: 解挂 modelController');
   });
 
   // 独立模式的入站文件要先交给宿主暂存（ADR-0028）：没有这个服务时文件收不下，

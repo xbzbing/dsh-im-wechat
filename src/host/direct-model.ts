@@ -62,8 +62,9 @@ export function sameModelRef(left: ModelRef | null, right: ModelRef | null): boo
     && (left.reasoningEffort ?? '') === (right.reasoningEffort ?? '');
 }
 
-/** 宿主 `sessionController` 里读模型目录的方法（结构类型，不 import 宿主包）。 */
+/** 宿主模型目录来源（结构类型）：0.4 的 `modelController.catalog()` 或旧 `sessionController.modelCatalog()`。 */
 export interface ModelCatalogSource {
+  catalog?(): Promise<unknown>;
   modelCatalog?(): Promise<unknown>;
 }
 
@@ -77,7 +78,7 @@ export function unavailableModels(reason: string): ModelCatalogView {
 }
 
 /**
- * 把 `sessionController.modelCatalog()` 的返回拍平成下拉行（含每个模型的推理等级）。
+ * 把宿主模型目录的返回拍平成下拉行（含每个模型的推理等级）；0.2 与 0.4 的目录形状相同。
  *
  * 读不出来的分组（宿主的 `failures`）不进下拉，但把它们的 id 记进
  * `unavailableProviders`：这些 provider 下的模型不能被当成「已下架」。
@@ -138,11 +139,14 @@ export function parseModelCatalog(value: unknown): ModelCatalogView {
 
 /** 读宿主的模型目录：没有服务或读失败都降级成「不可用 + 原因」，面板据此禁用下拉。 */
 export async function readModelCatalog(source: ModelCatalogSource | null): Promise<ModelCatalogView> {
-  if (source === null || typeof source.modelCatalog !== 'function') {
-    return unavailableModels('宿主不提供模型目录（没有会话服务）');
+  let read: (() => Promise<unknown>) | undefined;
+  if (source !== null) {
+    if (typeof source.catalog === 'function') read = source.catalog.bind(source);
+    else if (typeof source.modelCatalog === 'function') read = source.modelCatalog.bind(source);
   }
+  if (read === undefined) return unavailableModels('宿主不提供模型目录（没有模型服务）');
   try {
-    return parseModelCatalog(await source.modelCatalog());
+    return parseModelCatalog(await read());
   } catch (error) {
     return unavailableModels(`读取宿主模型目录失败：${messageOf(error)}`);
   }
@@ -156,7 +160,7 @@ export interface DirectModelOptions {
   agents: () => AgentModelLookup | null;
   /** 当前绑定的直连会话 id；还没绑定会话时返回 undefined。 */
   boundSession: () => string | undefined;
-  /** 宿主 `sessionController`（读模型目录）。 */
+  /** 当前模型目录来源：0.4 的 `modelController`，或旧 `sessionController`。 */
   catalog: () => ModelCatalogSource | null;
   logger?: { warn?(...args: unknown[]): unknown };
 }

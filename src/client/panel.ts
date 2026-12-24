@@ -311,12 +311,16 @@ export function WeixinSettingsPanel(props: any) {
     };
   }, [rpcCall]);
 
-  // 模型目录只拉一次：宿主比面板旧时端点可能还不存在，等状态到了再说。
-  const modelsRequested = useRef(false);
+  // 模型目录跟宿主来源代次走：modelController 晚到、替换或撤销时重拉；手动刷新也能重试。
+  const [modelsEpoch, setModelsEpoch] = useState(0);
+  const modelCatalogRevision = status?.modelCatalogRevision;
+  const modelCatalogKey = typeof modelCatalogRevision === 'number' && !hostOlder
+    ? String(modelCatalogRevision)
+    : null;
   useEffect(() => {
-    if (status === null || hostOlder || modelsRequested.current) return;
-    modelsRequested.current = true;
+    if (modelCatalogKey === null) return;
     let cancelled = false;
+    setModels(null);
     rpcCall(ENDPOINTS.models)
       .then((value: ModelCatalogView) => {
         if (!cancelled) setModels(value);
@@ -328,7 +332,7 @@ export function WeixinSettingsPanel(props: any) {
     return () => {
       cancelled = true;
     };
-  }, [status, hostOlder, rpcCall, t]);
+  }, [modelCatalogKey, modelsEpoch, rpcCall, t]);
 
   const direct = status?.direct ?? null;
   const directWorkspaceId = String(direct?.workspaceId ?? '');
@@ -416,7 +420,10 @@ export function WeixinSettingsPanel(props: any) {
         size: 'sm',
         icon: h(IconRefresh, null),
         disabled: busy !== '',
-        onClick: () => void refresh(),
+        onClick: () => {
+          setModelsEpoch((value) => value + 1);
+          void refresh();
+        },
       }, t('panel.refresh'))));
 
   const banner = hostOlder

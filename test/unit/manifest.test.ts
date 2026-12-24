@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { satisfies } from 'semver';
 
 /**
  * 装机契约（ADR-0024）：DSH 版本门禁与「零运行时依赖」的边界。
@@ -14,19 +15,42 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  devDependencies?: Record<string, string>;
 };
 
-test('DSH 门禁看 engines.dsh：下界钉在基线，上界卡在 0.3', () => {
+const DSH_RANGE = '>=0.2.2-rc.1';
+
+test('DSH 门禁看 engines.dsh：只设下界，不设上限', () => {
   const range = manifest.engines?.dsh ?? '';
   // 有 engines.dsh 时 DSH 只按它判兼容；缺了会退化成「按 DSH peer 反推」，
   // 那样多加一个 peer 就顺手改了装机门槛。
-  assert.notEqual(range, '', '必须声明 engines.dsh');
-  assert.match(range, /^>=0\.2\.2-rc\.1\b/, '下界是钉住的最老可用版本，放宽会让老 DSH 装上新面板');
-  assert.match(range, / <0\.3\.0$/, '没有上界就等于承诺 0.x 永远兼容');
+  assert.equal(range, DSH_RANGE, '只声明下界；上界由功能回退承担，不按版本拦未来宿主');
 });
 
-test('node 门槛是 24：22 的测试运行器会把直连用例误判为取消', () => {
-  assert.equal(manifest.engines?.node, '>=24.0.0');
+test('DSH 门禁按 includePrerelease 判定：下界之前不放行，之后（含未来版本与预发布）都放行', () => {
+  const cases: [string, boolean][] = [
+    ['0.2.1', false],
+    ['0.2.2-rc.1', true],
+    ['0.2.3', true],
+    ['0.3.0-alpha.1', true],
+    ['0.3.0', true],
+    ['0.4.0-alpha.1', true],
+    ['0.4.0', true],
+    ['0.4.9', true],
+    ['0.5.0-alpha.1', true],
+    ['1.0.0', true],
+  ];
+  for (const [version, expected] of cases) {
+    assert.equal(
+      satisfies(version, DSH_RANGE, { includePrerelease: true }),
+      expected,
+      `${version} 在 ${DSH_RANGE} 下应为 ${expected}`,
+    );
+  }
+});
+
+test('node 门槛对齐 DSH 0.4：24.22.3 起与 26.13.1 起', () => {
+  assert.equal(manifest.engines?.node, '^24.22.3 || >=26.13.1');
 });
 
 test('DSH 包只作可选 peer：npm 装机不去拉宿主包', () => {
@@ -42,7 +66,15 @@ test('DSH 包只作可选 peer：npm 装机不去拉宿主包', () => {
   }
 });
 
-test('peer 的版本下界与 engines.dsh 钉同一个基线', () => {
+test('peer 的版本范围与 engines.dsh 保持一致', () => {
   // 两边各写各的，迟早会出现「门禁放行、peer 更严」的组合，装机时才炸。
-  assert.match(manifest.peerDependencies?.['@deepseek-ai/dsh'] ?? '', /0\.2\.2-rc\.1/);
+  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], DSH_RANGE);
+});
+
+test('客户端按 React 19 类型校验，但不引入运行时依赖或 peer', () => {
+  assert.match(manifest.devDependencies?.['@types/react'] ?? '', /^19\./);
+  assert.equal(manifest.devDependencies?.react, undefined);
+  assert.equal(manifest.devDependencies?.['react-dom'], undefined);
+  assert.equal(manifest.peerDependencies?.react, undefined);
+  assert.equal(manifest.peerDependencies?.['react-dom'], undefined);
 });

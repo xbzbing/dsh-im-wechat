@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { DirectChat, clientTimeZone } from '../direct.ts';
 import type { DirectController, DirectLogger, HostFileUploader, HostSessionRow, SubmitResult } from '../direct.ts';
 import { DirectModelChoice } from '../direct-model.ts';
-import type { AgentModelLookup } from '../direct-model.ts';
+import type { AgentModelLookup, ModelCatalogSource } from '../direct-model.ts';
 import { DirectBindingStore } from '../state/direct-binding.ts';
 import type { DirectBinding } from '../state/direct-binding.ts';
 import type { PromptPart } from '../prompt-parts.ts';
@@ -66,6 +66,8 @@ export class DirectStack {
   readonly #commandStore: StandaloneCommandStore;
   readonly #defaultWorkspaceId: () => string;
   readonly #logger: DirectLogger | undefined;
+  #modelController: ModelCatalogSource | null = null;
+  #modelCatalogRevision = 0;
   #workspaceId: string;
   #busyMode: BusyMode;
   #replyStatus: boolean;
@@ -88,7 +90,7 @@ export class DirectStack {
       initial: options.model,
       agents: options.agents,
       boundSession: () => this.#store.get()?.sessionId,
-      catalog: options.controller,
+      catalog: () => this.#modelController ?? options.controller(),
       ...(options.logger ? { logger: options.logger } : {}),
     });
     this.#commandStore = new StandaloneCommandStore({
@@ -167,6 +169,16 @@ export class DirectStack {
   attachUploader(uploader: HostFileUploader | null): void {
     this.#chat.attachUploader(uploader);
   }
+
+  /** DSH 0.4 的模型目录服务接入；缺席时回退 sessionController 的旧入口。 */
+  attachModelController(source: ModelCatalogSource | null): void {
+    if (source === this.#modelController) return;
+    this.#modelController = source;
+    this.#modelCatalogRevision += 1;
+  }
+
+  /** 模型目录来源代次：服务接入、替换或撤销时递增，面板据此刷新目录。 */
+  get modelCatalogRevision(): number { return this.#modelCatalogRevision; }
 
   /** 面板/启动时换模型；`null` 表示跟随 DSH 默认（ADR-0025）。 */
   useModel(value: ModelRef | null): void {

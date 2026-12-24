@@ -72,12 +72,12 @@
     "check": "npm run typecheck && npm test && npm run verify"
   },
   "engines": {
-    "node": ">=24.0.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.2.2-rc.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0"
+    "@deepseek-ai/dsh": ">=0.2.2-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -89,8 +89,10 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "@types/react": "18.3.31",
+    "@types/react": "19.3.4",
+    "@types/semver": "7.8.0",
     "esbuild": "0.28.2",
+    "semver": "7.8.6",
     "typescript": "5.9.3"
   }
 }

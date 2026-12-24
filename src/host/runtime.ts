@@ -11,7 +11,7 @@
  * 契约版本在 `runtime-status.ts`（AGENTS.md 文件规模规则）。
  */
 
-import { DEFAULT_CDN_BASE_URL, createApi } from './ilink/api.ts';
+import { DEFAULT_CDN_BASE_URL } from './ilink/api.ts';
 import type { ILinkApi } from './ilink/api.ts';
 import { LoginController } from './ilink/login.ts';
 import type { LoginSnapshot } from './ilink/login.ts';
@@ -33,7 +33,9 @@ import { DEFAULT_LONG_TASK_MINUTES, LongTaskNotifier } from './long-tasks.ts';
 import { RootAgents } from './host-agents.ts';
 import type { HostAgents } from './host-agents.ts';
 import type { DirectController, HostFileUploader } from './direct.ts';
-import { DirectStack } from './standalone/stack.ts';
+import type { ModelCatalogSource } from './direct-model.ts';
+import type { DirectStack } from './standalone/stack.ts';
+import { createDirectStack, createRuntimeApiFactory } from './runtime-assembly.ts';
 import { WeixinBridge } from './superagent/bridge.ts';
 import type { BridgeHealth } from './superagent/protocol.ts';
 import { BridgeBinder } from './superagent/link.ts';
@@ -53,7 +55,7 @@ import {
 } from './config.ts';
 import type { PluginConfig } from './config.ts';
 import { BotAgentStore, resolveBotAgent } from './bot-agent.ts';
-import { CHANNEL_VERSION, PLUGIN_VERSION } from '../shared/version.ts';
+import { PLUGIN_VERSION } from '../shared/version.ts';
 
 export class WeixinRuntime {
   readonly #config: PluginConfig;
@@ -107,13 +109,7 @@ export class WeixinRuntime {
     this.#fetch = deps.fetch;
     this.#botAgent = resolveBotAgent(this.#config.botAgent);
     this.#botAgentStore = new BotAgentStore({ dir: this.#dir, logger: this.#logger });
-    this.#createApi = deps.createApi ?? ((options) => createApi({
-      baseUrl: options.baseUrl,
-      ...(options.token !== undefined ? { token: options.token } : {}),
-      channelVersion: CHANNEL_VERSION,
-      botAgent: options.botAgent,
-      ...(this.#fetch ? { fetch: this.#fetch } : {}),
-    }));
+    this.#createApi = deps.createApi ?? createRuntimeApiFactory(this.#fetch);
     this.#loginStore = new LoginStateStore({ dir: this.#dir, logger: this.#logger, now: this.#now });
     this.#cursorStore = new SyncCursorStore({ dir: this.#dir, logger: this.#logger, now: this.#now });
     this.#consumed = new ConsumedReplies({ dir: this.#dir, logger: this.#logger, now: this.#now });
@@ -173,25 +169,17 @@ export class WeixinRuntime {
       logger: this.#logger,
       ...(deps.workspaceTimeoutMs !== undefined ? { timeoutMs: deps.workspaceTimeoutMs } : {}),
     });
-    this.#direct = new DirectStack({
+    this.#direct = createDirectStack({
+      config: this.#config,
       dir: this.#dir,
-      controller: () => this.#sessionController,
-      agents: () => this.#agents,
-      send: (text) => this.#owner.reply(text),
-      isOwner: (sender) => this.#owner.isOwner(sender),
-      ownerLabel: () => accountTail(this.#loginState?.userId ?? ''),
-      defaultWorkspaceId: () => this.#defaultWorkspace.id,
-      hostStatus: () => {
-        const { loggedIn, accountTail, health, pendingQuestions, pendingApprovals, direct } = this.status();
-        return { loggedIn, ...(accountTail === undefined ? {} : { accountTail }), health, pendingQuestions, pendingApprovals, direct };
-      },
-      model: this.#config.directModel ?? null,
-      workspaceId: this.#config.directWorkspaceId ?? '',
-      busyMode: this.#config.directBusyMode ?? DEFAULT_DIRECT_BUSY_MODE,
-      replyStatus: this.#config.replyStatus ?? false,
       logger: this.#logger,
       now: this.#now,
-      ...(this.#config.maxText !== undefined ? { maxText: this.#config.maxText } : {}),
+      owner: this.#owner,
+      controller: () => this.#sessionController,
+      agents: () => this.#agents,
+      ownerLabel: () => accountTail(this.#loginState?.userId ?? ''),
+      defaultWorkspaceId: () => this.#defaultWorkspace.id,
+      status: () => this.status(),
     });
     this.#loginController = new LoginController({
       apiFactory: (baseUrl) => this.#createApi({ baseUrl, botAgent: this.#botAgent }),
@@ -295,6 +283,11 @@ export class WeixinRuntime {
     this.#direct.attachUploader(uploader);
   }
 
+  /** `modelController` 服务接入（DSH 0.4 的模型目录；缺席时仍回退旧会话服务）。 */
+  attachModelController(source: ModelCatalogSource | null): void {
+    this.#direct.attachModelController(source);
+  }
+
   /** `workspaceRegistry` 服务接入：面板用官方工作区列表选会话要加入哪个工作区。 */
   attachWorkspaceRegistry(registry: WorkspaceRegistry | null): void {
     this.#workspaceRegistry = registry;
@@ -389,6 +382,7 @@ export class WeixinRuntime {
   status(): RuntimeStatus {
     return buildStatus({
       version: PLUGIN_VERSION,
+      modelCatalogRevision: this.#direct.modelCatalogRevision,
       enabled: this.#enabled,
       superagent: this.#superagentActive(),
       superagentAvailable: this.#binder?.serviceAvailable ?? true,

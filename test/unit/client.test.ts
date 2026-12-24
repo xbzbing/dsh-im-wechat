@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { en, fallbackTranslate, zh } from '../../src/client/locales.ts';
 import { MAX_LONG_TASK_MINUTES, MIN_LONG_TASK_MINUTES } from '../../src/client/constants.ts';
+import { STYLE_ID, ensureStyles, removeStyles } from '../../src/client/styles.ts';
 import {
   createRpcCall,
   describeError,
@@ -174,6 +175,43 @@ test('下拉浮层的类名在样式表里存在，并且挂在 MenuSurface 上'
   assert.match(rule[1] ?? '', new RegExp(`z-index:\\s*${MENU_Z_INDEX}`));
   const ui = readFileSync(new URL('../../src/client/ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /className:\s*MENU_SURFACE_CLASS/, 'ui.ts 没把类名交给 MenuSurface，浮层会没有材质与层级');
+});
+
+test('面板样式：注入幂等，插件卸载后移除，再启用能重新注入', () => {
+  const nodes = new Map<string, { id: string; textContent: string; remove(): void }>();
+  const doc = {
+    getElementById(id: string) {
+      return nodes.get(id) ?? null;
+    },
+    createElement() {
+      const node = {
+        id: '',
+        textContent: '',
+        remove() {
+          nodes.delete(node.id);
+        },
+      };
+      return node;
+    },
+    head: {
+      appendChild(node: { id: string }) {
+        nodes.set(node.id, node as { id: string; textContent: string; remove(): void });
+      },
+    },
+  } as unknown as Document;
+
+  ensureStyles(doc);
+  ensureStyles(doc);
+  assert.equal(nodes.size, 1);
+  assert.match(nodes.get(STYLE_ID)?.textContent ?? '', /\.wx-root/);
+
+  removeStyles(doc);
+  assert.equal(nodes.size, 0);
+  assert.doesNotThrow(() => removeStyles(doc));
+  assert.doesNotThrow(() => removeStyles(null));
+
+  ensureStyles(doc);
+  assert.equal(nodes.size, 1);
 });
 
 test('工作区下拉：把宿主快照转成选项，缺省时补一条默认项', () => {

@@ -215,6 +215,54 @@ test('模型目录：读成功就按目录拍平', async () => {
   assert.equal(view.items[0]?.model, 'm');
 });
 
+test('模型目录：DSH 0.4 的 modelController.catalog() 可直接消费', async () => {
+  const view = await readModelCatalog({
+    async catalog() {
+      return {
+        default: { provider: 'p', model: 'm' },
+        routableProviders: ['p'],
+        groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
+        failures: [],
+        auxiliarySlots: [{ id: 'title', model: { provider: 'p', model: 'm' } }],
+      };
+    },
+  });
+  assert.equal(view.available, true);
+  assert.deepEqual(view.default, { provider: 'p', model: 'm' });
+  assert.deepEqual(view.items, [{ provider: 'p', model: 'm', label: 'M', providerName: 'P', efforts: [] }]);
+});
+
+test('模型目录：新目录入口优先于旧 sessionController.modelCatalog', async () => {
+  let oldCalls = 0;
+  const view = await readModelCatalog({
+    async catalog() {
+      return { groups: [{ id: 'new', name: 'New', models: [{ id: 'm-new' }] }] };
+    },
+    async modelCatalog() {
+      oldCalls += 1;
+      return { groups: [{ id: 'old', name: 'Old', models: [{ id: 'm-old' }] }] };
+    },
+  });
+  assert.equal(oldCalls, 0);
+  assert.deepEqual(view.items.map((item) => `${item.provider}/${item.model}`), ['new/m-new']);
+});
+
+test('模型目录：新目录入口读失败时不悄悄换用旧入口', async () => {
+  let oldCalls = 0;
+  const view = await readModelCatalog({
+    async catalog() {
+      throw new Error('models offline');
+    },
+    async modelCatalog() {
+      oldCalls += 1;
+      return { groups: [{ id: 'old', name: 'Old', models: [{ id: 'm-old' }] }] };
+    },
+  });
+  assert.equal(view.available, false);
+  assert.match(view.reason ?? '', /models offline/);
+  assert.equal(oldCalls, 0);
+});
+
 interface FakeAgent {
   selected: { provider: string; model: string; reasoningEffort?: string }[];
   model: { select(selection: { provider: string; model: string; reasoningEffort?: string }): void };

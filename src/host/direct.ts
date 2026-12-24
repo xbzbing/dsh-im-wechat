@@ -59,7 +59,7 @@ export interface DirectController {
     request: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<{ items?: readonly HostSessionRow[] }>;
-  /** 读宿主的模型目录（面板下拉与模型校验用；老宿主没有这个方法）。 */
+  /** 旧宿主（0.2）的模型目录入口；0.4 改由 `modelController.catalog()` 提供。 */
   modelCatalog?(): Promise<unknown>;
   /** 取消会话当前回合（`/stop`；宿主没有这个方法时命令说「不支持」）。 */
   cancel?(request: { sessionId: string }): { accepted?: boolean } | Promise<{ accepted?: boolean }>;

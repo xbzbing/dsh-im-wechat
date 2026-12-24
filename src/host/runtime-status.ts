@@ -14,7 +14,7 @@ import type { BusyMode } from './config.ts';
 import type { ModelRef } from '../shared/models.ts';
 
 /** 面板 RPC 契约版本：加端点或改返回结构时必须递增。 */
-export const HOST_CONTRACT = 10;
+export const HOST_CONTRACT = 11;
 
 /** 宿主 `workspaceRegistry.list()` 的一行；0.4 起目录改由 environment 解析。 */
 export interface WorkspaceEntry {
@@ -43,6 +43,8 @@ export interface RuntimeLogger {
 
 export interface RuntimeStatus {
   contract: number;
+  /** 模型目录来源代次：`modelController` 接入、替换或撤销时递增，面板据此重拉目录。 */
+  modelCatalogRevision: number;
   version: string;
   enabled: boolean;
   /** 是否接入「我的超级助理」：开关开着且核心服务在；核心缺席时恒为 false。 */
@@ -98,6 +100,7 @@ export interface RuntimeStatus {
 /** `status()` 的输入：装配层把自己持有的可变状态收成视图要的形状。 */
 export interface StatusInput {
   version: string;
+  modelCatalogRevision: number;
   enabled: boolean;
   superagent: boolean;
   superagentAvailable: boolean;
@@ -124,6 +127,7 @@ export function buildStatus(input: StatusInput): RuntimeStatus {
   const lastError = input.errors[input.errors.length - 1];
   return {
     contract: HOST_CONTRACT,
+    modelCatalogRevision: input.modelCatalogRevision,
     version: input.version,
     enabled: input.enabled,
     superagent: input.superagent,

@@ -99,12 +99,12 @@ if (!Array.isArray(manifest.dsh?.client?.inject) || manifest.dsh.client.inject.l
 if (manifest.type !== 'module') fail("package.json 的 type 必须是 'module'");
 
 // 3. 零运行时依赖（ADR-0001）：运行时依赖字段必须为空，devDependencies 只放
-//    构建与类型工具——「顺手引个库」必须在这里翻车，不能只靠人肉评审。
+//    构建、类型与装机门禁的版本语义测试工具——「顺手引个库」必须在这里翻车，不能只靠人肉评审。
 //    宿主内部包（第二份副本会让 Host 的 Symbol 查表失效）不能在运行时字段里出现；
 //    例外只有 peer 的「声明」（ADR-0024）：标了 optional，npm 不会装，只是为了
 //    让装机方看到兼容范围，与实际 import 无关。
 const RUNTIME_FIELDS = ['dependencies', 'optionalDependencies'];
-const DEV_ALLOWLIST = new Set(['typescript', 'esbuild', '@types/node', '@types/react']);
+const DEV_ALLOWLIST = new Set(['typescript', 'esbuild', '@types/node', '@types/react', 'semver', '@types/semver']);
 for (const field of RUNTIME_FIELDS) {
   const deps = Object.keys(manifest[field] ?? {});
   if (deps.length > 0) {

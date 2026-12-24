@@ -15,8 +15,12 @@ import { en, fallbackTranslate, NS, zh } from './locales.ts';
 import type { Translate } from './locales.ts';
 import { createRpcCall } from './logic.ts';
 import { WeixinSettingsPanel } from './panel.ts';
+import { removeStyles } from './styles.ts';
 
 export function apply(ctx: any): void {
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => removeStyles(), 'dsh-im-wechat: 面板样式清理');
+  }
   let t: Translate = fallbackTranslate;
 
   if (typeof ctx.locale?.register === 'function') {

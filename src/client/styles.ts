@@ -6,7 +6,7 @@
  * 间距和排版建立层次，避免重复的灰色大卡片。
  */
 
-const STYLE_ID = 'dsh-im-wechat-styles';
+export const STYLE_ID = 'dsh-im-wechat-styles';
 
 export const STYLES = `
 .wx-root {
@@ -210,4 +210,9 @@ export function ensureStyles(doc: Document | null = typeof document === 'undefin
   style.id = STYLE_ID;
   style.textContent = STYLES;
   doc.head.appendChild(style);
+}
+
+/** 移除注入的样式；插件卸载或热替换时由客户端入口调用。 */
+export function removeStyles(doc: Document | null = typeof document === 'undefined' ? null : document): void {
+  doc?.getElementById(STYLE_ID)?.remove();
 }

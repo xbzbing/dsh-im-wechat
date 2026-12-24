@@ -15,6 +15,7 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  devDependencies?: Record<string, string>;
 };
 
 const DSH_RANGE = '>=0.2.2-rc.1';
@@ -68,4 +69,12 @@ test('DSH 包只作可选 peer：npm 装机不去拉宿主包', () => {
 test('peer 的版本范围与 engines.dsh 保持一致', () => {
   // 两边各写各的，迟早会出现「门禁放行、peer 更严」的组合，装机时才炸。
   assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], DSH_RANGE);
+});
+
+test('客户端按 React 19 类型校验，但不引入运行时依赖或 peer', () => {
+  assert.match(manifest.devDependencies?.['@types/react'] ?? '', /^19\./);
+  assert.equal(manifest.devDependencies?.react, undefined);
+  assert.equal(manifest.devDependencies?.['react-dom'], undefined);
+  assert.equal(manifest.peerDependencies?.react, undefined);
+  assert.equal(manifest.peerDependencies?.['react-dom'], undefined);
 });
